@@ -1,1 +1,219 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"/><link rel="icon" href="/favicon.ico"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="theme-color" content="#000000"/><meta name="description" content="Web site created using create-react-app"/><script src="/config.js"></script><link rel="apple-touch-icon" href="/logo192.png"/><link rel="manifest" href="/manifest.json"/><title>Espanol</title><script defer="defer" src="/static/js/main.bd5eef52.js"></script><link href="/static/css/main.eafe6ed6.css" rel="stylesheet"></head><body><noscript>You need to enable JavaScript to run this app.</noscript><div id="root"></div></body></html>
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Log de navigation VFR</title>
+<meta name="claude:search" content="Générateur de log de navigation pour l’aviation légère. On saisit les repères, distances, routes et fréquences, puis on obtient un PDF A5 multipage reprenant la grille papier, avec durées et carburant calculés.">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+:root{--bg:#dfe6ea;--card:#fff;--ink:#14222e;--line:#aab8c2;--acc:#1c4fa0;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101a22;--card:#1a2731;--ink:#e6eef3;--line:#3d505e;--acc:#86b1f5;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#101a22;--card:#1a2731;--ink:#e6eef3;--line:#3d505e;--acc:#86b1f5;color-scheme:dark}
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,sans-serif}
+main{display:flex;flex-wrap:wrap;gap:20px;padding:16px;align-items:flex-start}
+#ed{flex:1 1 340px;min-width:0}#pv{flex:1 1 420px;max-width:900px;min-width:0}
+h1{font-size:20px;margin:0 0 12px}
+label{display:block;font-size:12px}
+input,textarea{width:100%;font:inherit;color:var(--acc);background:var(--card);border:1px solid var(--line);border-radius:3px;padding:6px}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px;margin-bottom:10px}
+.wp{border-left:4px solid var(--ink);padding-left:8px;margin:6px 0}
+.leg{border-left:2px dashed var(--line);padding:4px 0 4px 18px;margin-left:1px}
+button{font:inherit;padding:7px 12px;border:1px solid var(--ink);border-radius:3px;background:var(--card);color:var(--ink);cursor:pointer}
+button.p{background:var(--acc);border-color:var(--acc);color:var(--card);font-weight:600}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+#pv svg{display:block;width:100%;background:#fff;margin-bottom:12px;border:1px solid var(--line)}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.grip{display:inline-flex;align-items:center;gap:8px;padding:4px 14px 4px 8px;border-radius:99px;border:1px solid var(--line);background:linear-gradient(var(--card),var(--bg));box-shadow:0 1px 3px #0003;font-weight:600;cursor:grab;touch-action:none;user-select:none}.grip:hover{border-color:var(--acc);color:var(--acc)}.grip:active{cursor:grabbing;box-shadow:none}
+.ic{font-size:18px;line-height:1;min-width:44px;min-height:38px;display:inline-flex;align-items:center;justify-content:center}.leg.moving{opacity:.5}.leg.over{outline:2px solid var(--acc)}
+.pair{grid-column:span 2;display:grid;grid-template-columns:1fr 1fr;gap:8px}.grip.big{font-size:18px}input.bad{border:2px solid #d32f2f;background:#d32f2f22}.wp.over{outline:2px solid var(--acc)}.wp.moving{opacity:.5}#fuel{margin-bottom:12px}#fuel ul{margin:4px 0 10px;padding-left:20px}
+</style></head><body>
+<main><section id="ed">
+<h1>Log de navigation</h1>
+<div class="bar"><button class="p ic" id="dl" title="Télécharger le PDF (A4)" aria-label="Télécharger le PDF (A4)"><svg width="22" height="26" viewBox="0 0 22 26" aria-hidden="true"><path d="M3 1h11l6 6v18H3z" fill="#fff" stroke="#c62828" stroke-width="1.5"/><path d="M14 1v6h6" fill="none" stroke="#c62828" stroke-width="1.5"/><rect y="12" width="18" height="9" rx="1.5" fill="#c62828"/><text x="9" y="19" font-size="7" font-weight="700" font-family="Arial" text-anchor="middle" fill="#fff">PDF</text></svg></button><button id="new">🗑️</button><button class="ic" id="exp" title="Exporter (JSON)" aria-label="Exporter (JSON)">💾</button><button class="ic" id="imp" title="Importer (JSON)" aria-label="Importer (JSON)">📂</button><input type="file" id="file" accept=".json,application/json" hidden></div>
+<p id="msg" role="status"></p>
+<div class="g" id="params"></div>
+<div id="fuel"></div>
+<div class="g"><label>Fréquences de départ<textarea id="dep" rows="5"></textarea></label><label>Fréquences et pistes à l’arrivée<textarea id="arr" rows="5"></textarea></label></div>
+<div id="legs"></div>
+<div class="bar"><button id="add">Ajouter une branche</button></div>
+</section><section id="pv" aria-label="Aperçu du PDF"></section></main>
+<script>
+const P=[["vp","Vitesse air (kt)"],["wdir","Vent (°)"],["wkt","Vent (kt)"],["conso","Conso (L/h)"],["atter","Nb att"],["degrm","Dégagement (°)"],["deg","Dégagement (Nm)"],["resMin","Réserve (minutes)"]];
+const L=[["alt","Alt. mini (ft)"],["rm","Route (°)"],["dist","Dist (Nm)"],["dur","Durée, vide=calcul"],["vor","VOR (radial / fréq.)"],["obs","Observation"]];
+const leg=(alt="",rm="",vor="",dist="",dur="",obs="")=>({alt,rm,vor,dist,dur,obs});
+const empty=()=>({wdir:"",wkt:"",degrm:"",vp:"110",conso:"40",atter:"1",deg:"",resMin:"60",title:"",dep:"ATIS: \nGND: \nTWR: ",arr:"",wp:["",""],legs:[leg()]});
+let S=empty();
+try{const s=JSON.parse(localStorage.getItem("log"));if(s&&s.legs&&s.wp)S={...empty(),...s}}catch(e){}
+const $=id=>document.getElementById(id), num=v=>parseFloat(String(v).replace(",","."))||0;
+/* Triangle des vitesses ; sans route connue, on prend le vent de face (cas défavorable) */
+function gs(rm){
+ const v=num(S.vp),w=num(S.wkt);
+ if(String(rm).trim()==="")return{g:Math.max(0,v-w),c:null};
+ const a=(num(S.wdir)-num(rm))*Math.PI/180,s=v>0?w*Math.sin(a)/v:2;
+ if(Math.abs(s)>=1)return{g:0,c:null};
+ const d=Math.asin(s);
+ return{g:Math.max(0,v*Math.cos(d)-w*Math.cos(a)),c:(Math.round(num(rm)+d*180/Math.PI)+359)%360+1};
+}
+const dur=l=>{if(l.dur!=="")return Math.round(num(l.dur));const g=gs(l.rm).g;return g>0?Math.round(num(l.dist)/g*60):0};
+const impossible=()=>S.legs.some(l=>l.dur===""&&num(l.dist)>0&&!gs(l.rm).g)||(num(S.deg)>0&&!gs(S.degrm).g);
+/* Roulage 10 min, trajet, 10 min par atterrissage, dégagement + 10 min de tour de piste, réserve */
+const TAXI=10, TDP=10;
+const degMin=()=>{const g=gs(S.degrm).g;return num(S.deg)>0&&g>0?Math.round(num(S.deg)/g*60)+TDP:0};
+const litres=m=>Math.ceil(m*num(S.conso)/60);
+function fuel(min){return[litres(TAXI),litres(min),litres(Math.round(num(S.atter))*TDP),litres(degMin()),litres(num(S.resMin))]}
+
+/* Mise en page en mm (A5 : 148 × 210), identique pour l'aperçu et le PDF */
+const X=[4,19,32,44,74,94,144], TOP=7, HEAD=19, H=(188-19)/17, FOOT=188, END=203;
+let BOLD=false;
+function draw(d,page,pages){
+ const from=page*8, legs=S.legs.slice(from,from+8), first=page===0, last=page===pages-1, B="#111", C="#1c3f99";
+ const ln=(a,b,c,e,w=.25,dash)=>d.line(a,b,c,e,w,dash);
+ const tx=(s,x,y,sz=3,col=C,al="middle",rot)=>d.text(String(s),x,y,sz,col,al,rot);
+ const multi=(s,x,y,sz,max,al,col=C)=>String(s).split("\n").forEach((t,i)=>tx(t,x,y+i*sz*1.15,Math.min(sz,max/(t.length*.55||1)),col,al));
+ const arrow=(x,y,end)=>{ln(x,y-3.5,x,y+3);ln(x,y+3,x-1,y+1);ln(x,y+3,x+1,y+1);if(end)ln(x-2,y+3.5,x+2,y+3.5)};
+ for(let i=0;i<9;i++){const y=HEAD+i*H*2;ln(44,y,74,y,.8);ln(44,y+H,74,y+H,.8);ln(44.6,y,44.6,y+H,1.6);ln(73.4,y,73.4,y+H,1.6)}
+ [TOP,HEAD,FOOT,END].forEach(y=>ln(4,y,144,y,.5));
+ ln(4,TOP,4,END,.5);ln(144,TOP,144,END,.5);
+ X.slice(1,-1).forEach(x=>ln(x,TOP,x,FOOT));
+ [["FL","mini"],["Rm"],["VOR"],["Repère","distance"],["Heure","durée"],["Observation / Fréquences"]].forEach((h,i)=>h.forEach((t,j)=>tx(t,(X[i]+X[i+1])/2,TOP+(h.length>1?5+j*4.5:7),3.3,B)));
+ for(let i=0;i<9;i++){
+  const y=HEAD+i*H*2, c=y+H/2, end=last&&i===legs.length;
+  if(i<=legs.length||!S.legs.length){arrow(11.5,c,end);arrow(25.5,c,end)} else {arrow(11.5,c);arrow(25.5,c)}
+  ln(75,c,93,c);
+  if(i<=legs.length){const nom=String(S.wp[from+i]||"").trim();BOLD=true;multi(nom,59,c+1.3-(nom.split("\n").length-1)*2.07,3.6,28);BOLD=false}
+  const cv=(S.wpv||[])[from+i];if(i<=legs.length&&cv)tx("VOR "+cv,142,c+1,3,C,"end");
+  if(i<8){
+   const m=y+H*1.5, l=legs[i];
+   [y+H,y+H*2].forEach(v=>{ln(44,v,94,v)});
+   tx("ft",17,m+1,2.8,B,"end");tx("Nm",59,m+4,2.8,B);tx("minutes",84,m+4,2.8,B);
+   if(l){tx(l.alt,9.5,m+1,3.3);tx(l.rm?l.rm+"°":"",25.5,m+1,3.6);const c=gs(l.rm).c;if(num(S.wkt)>0&&c)tx("Cm "+c+"°",25.5,m+4.3,2.4);tx(l.dist,59,m,4.2);tx(dur(l)||"",84,m,4.2);
+    const depH=first&&i===0?HEAD+3+S.dep.split("\n").length*3.6:0;
+    multi(l.obs,97,Math.max(m-(l.obs.split("\n").length-1)*1.8,depH+1),3.2,45,"start","#1b7a2f")}
+  }
+ }
+ for(let i=0;i<legs.length;){
+  let j=i+1;while(j<legs.length&&legs[j].vor===legs[i].vor)j++;
+  if(legs[i].vor){const a=HEAD+i*H*2+4,b=HEAD+j*H*2+5;tx(legs[i].vor,39,a,3,C,"start",true);ln(36.5,a,36.5,b);ln(36.5,b,35.5,b-2);ln(36.5,b,37.5,b-2)}
+  i=j;
+ }
+ if(first)multi(S.dep,96,HEAD+4,3.1,46,"start","#c62828");
+ if(last){const n=S.arr.split("\n").length;multi(S.arr,96,Math.max(HEAD+4,FOOT-2-(n-1)*3.6),3.1,46,"start","#c62828")}
+ [19,44,66,85,106].forEach(x=>ln(x,FOOT,x,END));
+ [["Distance","Totale",11.5],["Durée","Totale",55],["Carburant","Total",95.5]].forEach(([a,b,x])=>{tx(a,x,194,3,B);tx(b,x,199,3,B)});
+ tx("Nm",42,201,2.8,B,"end");tx("minutes",84,201,2.8,B,"end");tx("litres",142,201,2.8,B,"end");
+ const done=S.legs.slice(0,from+8), min=done.reduce((s,l)=>s+dur(l),0), nm=done.reduce((s,l)=>s+num(l.dist),0);
+ if(nm){tx(Math.round(nm*10)/10,31,196,4.5);tx(min,75,196,4.5)}
+ if(last&&nm){const f=fuel(min);tx(f.join(" + ")+" =",125,194,3);tx(f.reduce((a,b)=>a+b),125,199,4.5);
+  tx("Roulage + trajet + tours de piste + dégagement + réserve",4,206,2.3,B,"start")}
+ if(S.title)tx(S.title,144,5,Math.min(4,80/(S.title.length*.55)),B,"end");
+ tx("Vitesse air "+S.vp+" kt, "+(num(S.wkt)>0?"vent "+S.wdir+"° / "+S.wkt+" kt":"sans vent"),4,5,2.6,B,"start");
+ if(pages>1)tx("Page "+(page+1)+" / "+pages+(last?"":"  (totaux cumulés)"),144,206,2.6,B,"end");
+}
+const pageCount=()=>Math.max(1,Math.ceil(S.legs.length/8));
+const esc=s=>s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function preview(){
+ const n=pageCount();let out="",sheet="";
+ for(let p=0;p<n;p++){let s="";draw({rect:(x,y,w,h)=>s+=`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#d5dfee"/>`,line:(a,b,c,e,w,dash)=>s+=`<line x1="${a}" y1="${b}" x2="${c}" y2="${e}" stroke="#111" stroke-width="${w}"${dash?' stroke-dasharray="2 1.5"':""}/>`,
+  text:(t,x,y,z,col,al,rot)=>s+=`<text x="${x}" y="${y}" font-size="${z}" font-family="Helvetica,Arial" font-weight="${BOLD?700:400}" fill="${col}" text-anchor="${al}"${rot?` transform="rotate(90 ${x} ${y})"`:""}>${esc(t)}</text>`},p,n);
+  sheet+=`<g transform="translate(${p%2*148.5} 0)">${s}</g>`;
+  if(p%2||p===n-1){out+=`<svg viewBox="0 0 297 210" role="img" aria-label="Feuille A4 ${Math.floor(p/2)+1}">${sheet}<line x1="148.5" y1="0" x2="148.5" y2="210" stroke="#999" stroke-width=".3" stroke-dasharray="1 2"/></svg>`;sheet=""}}
+ $("pv").innerHTML=out;
+ document.querySelectorAll(".req input").forEach(i=>i.classList.toggle("bad",!i.value.trim()));
+ document.querySelectorAll(".durl").forEach((w,i)=>{const c=dur({...S.legs[i],dur:""});w.firstChild.textContent=`Durée (${c?c+"'":"–"}), vide=calcul`});
+ const min=S.legs.reduce((s,l)=>s+dur(l),0),f=fuel(min);
+ const li=a=>"<ul>"+a.map(t=>"<li>"+t+"</li>").join("")+"</ul>";
+ $("fuel").innerHTML="<strong>Carburant : "+f.reduce((a,b)=>a+b)+" L</strong>"+li([`Roulage : ${TAXI} min (${f[0]} L)`,`Trajet : ${min} min (${f[1]} L)`,`Tours de piste : ${Math.round(num(S.atter))*TDP} min (${f[2]} L)`,`Dégagement : ${degMin()} min (${f[3]} L)`,`Réserve : ${Math.round(num(S.resMin))} min (${f[4]} L)`])
+  +"<strong>Branches</strong>"+li(S.legs.map((l,i)=>{const r=gs(l.rm);return`Branche ${i+1} : ${Math.round(r.g)} kt${r.c?", cap "+r.c+"°":""}`}))
+  +(num(S.deg)>0?"":"<p>Saisissez la distance de dégagement.</p>")+(impossible()?"<p>Attention : vent trop fort pour la vitesse air, durées incalculables.</p>":"");
+ try{localStorage.setItem("log",JSON.stringify(S))}catch(e){}
+}
+function field(label,obj,key,rows){
+ const w=document.createElement("label"),i=document.createElement(rows?"textarea":"input");
+ if(rows)i.rows=rows;i.value=obj[key];i.oninput=()=>{obj[key]=i.value;preview()};w.append(label,i);return w;
+}
+function move(i,t){
+ t=Math.max(0,Math.min(S.legs.length-1,t));if(t===i)return;
+ const [l]=S.legs.splice(i,1),[w]=S.wp.splice(i+1,1),[v]=S.wpv.splice(i+1,1);S.legs.splice(t,0,l);S.wp.splice(t+1,0,w);S.wpv.splice(t+1,0,v);form();
+}
+const DOTS='<svg width="12" height="18" viewBox="0 0 12 18" fill="currentColor" aria-hidden="true">'+[3,9,15].map(y=>`<circle cx="3" cy="${y}" r="1.7"/><circle cx="9" cy="${y}" r="1.7"/>`).join("")+'</svg>';
+/* Déplace un repère (nom et VOR) ; les branches restent en place */
+function moveWp(i,t){
+ t=Math.max(0,Math.min(S.wp.length-1,t));if(t===i)return;
+ for(const a of[S.wp,S.wpv])a.splice(t,0,...a.splice(i,1));form();
+}
+function drag(h,i,sel=".leg",mv=move){
+ let t=i,on=false;
+ const all=()=>[...document.querySelectorAll(sel)];
+ const stop=()=>{on=false;all().forEach(e=>e.classList.remove("over","moving"))};
+ h.onpointerdown=e=>{if(e.button)return;e.preventDefault();on=true;t=i;h.setPointerCapture(e.pointerId);all()[i].classList.add("moving")};
+ h.onpointermove=e=>{if(!on)return;
+  if(e.clientY<60)scrollBy(0,-14);else if(e.clientY>innerHeight-60)scrollBy(0,14);
+  const d=all().map(el=>{const r=el.getBoundingClientRect();return Math.abs(e.clientY-(r.top+r.height/2))});
+  t=d.indexOf(Math.min(...d));all().forEach((el,k)=>el.classList.toggle("over",k===t&&k!==i))};
+ h.onpointerup=()=>{if(!on)return;stop();mv(i,t)};
+ h.onpointercancel=stop;
+ h.onkeydown=e=>{const k={ArrowUp:-1,ArrowDown:1}[e.key];if(!k)return;e.preventDefault();const n=i+k;if(n<0||n>=all().length)return;mv(i,n);all()[n].querySelector(".grip").focus()};
+}
+function form(){S.wpv=S.wp.map((_,i)=>String((S.wpv||[])[i]??""));
+ const f=P.map(([k,t])=>field(t,S,k)),j=P.findIndex(p=>p[0]==="degrm"),pair=document.createElement("div");
+ pair.className="pair";pair.append(f[j],f[j+1]);f.splice(j,2,pair);const tf=field("Titre de la navigation",S,"title");tf.style.gridColumn="1/-1";f.unshift(tf);$("params").replaceChildren(...f);
+ for(const k of["dep","arr"]){$(k).value=S[k];$(k).oninput=e=>{S[k]=e.target.value;preview()}}
+ const box=$("legs");box.replaceChildren();
+ S.wp.forEach((_,i)=>{
+  const w=document.createElement("div");w.className="wp";const vf=field("VOR (croisement)",S.wpv,i);vf.className="sub";const wh=document.createElement("button");wh.className="grip big";wh.innerHTML=DOTS+"Repère "+(i+1);wh.setAttribute("aria-label","Déplacer le repère "+(i+1)+" (glisser, ou flèches haut et bas)");drag(wh,i,".wp",moveWp);w.append(wh,field("Nom",S.wp,i,2),vf);box.append(w);
+  const l=S.legs[i];if(!l)return;
+  const d=document.createElement("div"),g=document.createElement("div"),x=document.createElement("button");
+  d.className="leg";g.className="g";g.append(...L.map(([k,t])=>{const f=field(t,l,k,k==="obs"?3:0);if(k==="obs")f.style.gridColumn="1/-1";if(k==="dur")f.className="durl";if(k==="dist"||k==="rm")f.className="req";return f}));
+  x.textContent="❌";x.className="ic";x.title="Supprimer la branche "+(i+1);x.setAttribute("aria-label",x.title);x.onclick=()=>{S.legs.splice(i,1);S.wp.splice(i+1,1);S.wpv.splice(i+1,1);form()};
+  const h=document.createElement("button");
+  h.className="grip";h.innerHTML=DOTS+"Branche "+(i+1);h.setAttribute("aria-label","Déplacer la branche "+(i+1)+" (glisser, ou flèches haut et bas)");
+  drag(h,i);const top=document.createElement("div");top.className="top";top.append(h,x);d.append(top,g);box.append(d);
+ });
+ preview();
+}
+$("add").onclick=()=>{S.legs.push(leg());S.wp.push("");form()};
+let armed;
+$("new").onclick=e=>{const b=e.target;if(!armed){armed=1;b.textContent="Confirmer l’effacement";setTimeout(()=>{armed=0;b.textContent="🗑️"},3000);return}armed=0;b.textContent="🗑️";S=empty();form()};
+$("dl").onclick=async()=>{
+ if(impossible()){$("msg").textContent="PDF non généré : vérifiez la vitesse air et le vent.";return}
+ try{
+  const doc=new jspdf.jsPDF({unit:"mm",format:"a4",orientation:"landscape"}),n=pageCount();
+  const clean=t=>t.replace(/[→⇒]/g,"->").replace(/’/g,"'");
+  for(let p=0;p<n;p++){const dx=p%2*148.5;if(p&&!(p%2))doc.addPage();if(!(p%2)){doc.setLineWidth(.15);doc.setDrawColor(150);doc.setLineDashPattern([1,2],0);doc.line(148.5,0,148.5,210);doc.setDrawColor(0)}draw({
+   rect:(x,y,w,h)=>{doc.setFillColor(213,223,238);doc.rect(x+dx,y,w,h,"F")},
+   line:(a,b,c,e,w,dash)=>{doc.setLineWidth(w);doc.setLineDashPattern(dash?[2,1.5]:[],0);doc.line(a+dx,b,c+dx,e)},
+   text:(t,x,y,z,col,al,rot)=>{t=clean(t);doc.setFont("helvetica",BOLD?"bold":"normal");doc.setFontSize(z*72/25.4);doc.setTextColor(col);
+    if(al!=="start")x-=doc.getTextWidth(t)*(al==="end"?1:.5);
+    doc.text(t,x+dx,y,rot?{angle:-90}:undefined)}},p,n)}
+  const dls=window.claude&&window.claude.use?await window.claude.use("downloads"):null;
+  if(dls)await dls.save({filename:"log-navigation.pdf",data:doc.output("blob")});else doc.save("log-navigation.pdf");
+  $("msg").textContent="";
+ }catch(e){$("msg").textContent="Le PDF n’a pas été enregistré. Réessayez avec le bouton de téléchargement."}
+};
+$("exp").onclick=async()=>{
+ try{
+  const name=(String(S.title).replace(/[\\/:*?"<>|]/g,"-").trim().slice(0,80)||"log-navigation")+".json",data=new Blob([JSON.stringify(S,null,2)],{type:"application/json"});
+  const dls=window.claude&&window.claude.use?await window.claude.use("downloads"):null;
+  if(dls)await dls.save({filename:name,data});
+  else{const a=document.createElement("a");a.href=URL.createObjectURL(data);a.download=name;a.click()}
+  $("msg").textContent="";
+ }catch(e){$("msg").textContent="Le fichier JSON n’a pas été enregistré. Réessayez avec le bouton d’export."}
+};
+$("imp").onclick=()=>$("file").click();
+$("file").onchange=async e=>{
+ const f=e.target.files[0];if(!f)return;
+ try{
+  const j=JSON.parse(await f.text());
+  if(!Array.isArray(j.legs)||!Array.isArray(j.wp))throw 0;
+  const str=v=>v==null?"":String(v), base=empty(), n={};
+  for(const k in base)n[k]=str(j[k]??base[k]);
+  n.legs=j.legs.map(l=>{const o=leg();for(const k in o)o[k]=str(l[k]);return o});
+  n.wp=Array.from({length:n.legs.length+1},(_,i)=>str(j.wp[i]));
+  n.wpv=n.wp.map((_,i)=>str(j.wpv?.[i]));
+  S=n;form();$("msg").textContent="Log importé.";
+ }catch(x){$("msg").textContent="Import impossible : ce fichier n’est pas un log exporté par cette application."}
+ e.target.value="";
+};
+form();
+</script></body></html>
