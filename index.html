@@ -40,8 +40,8 @@ button.p{background:var(--acc);border-color:var(--acc);color:var(--card);font-we
 </section><section id="pv" aria-label="Aperçu du PDF"></section></main>
 <script>
 const P=[["vp","Vitesse air (kt)"],["wdir","Vent (°)"],["wkt","Vent (kt)"],["conso","Conso (L/h)"],["atter","Nb att"],["degrm","Dégagement (°)"],["deg","Dégagement (Nm)"],["resMin","Réserve (minutes)"]];
-const L=[["alt","Alt. mini (ft)"],["rm","Route (°)"],["dist","Dist (Nm)"],["dur","Durée, vide=calcul"],["vor","VOR (radial / fréq.)"],["obs","Observation"]];
-const leg=(alt="",rm="",vor="",dist="",dur="",obs="")=>({alt,rm,vor,dist,dur,obs});
+const L=[["alt","Alt. mini (ft)"],["rm","Route (°)"],["dist","Dist (Nm)"],["dur","Durée, vide=calcul"],["vor","VOR (radial / fréq.)"],["obs","Observation"],["zone","⚠️ Zone réglementée pénétrée (ex. R 149), vide = aucune"]];
+const leg=(alt="",rm="",vor="",dist="",dur="",obs="",zone="")=>({alt,rm,vor,dist,dur,obs,zone});
 const empty=()=>({wdir:"",wkt:"",degrm:"",vp:"110",conso:"40",atter:"1",deg:"",resMin:"60",title:"",dep:"ATIS: \nGND: \nTWR: ",arr:"",wp:["",""],legs:[leg()]});
 let S=empty();
 try{const s=JSON.parse(localStorage.getItem("log"));if(s&&s.legs&&s.wp)S={...empty(),...s}}catch(e){}
@@ -89,7 +89,11 @@ function draw(d,page,pages){
    tx("ft",17,m+1,2.8,B,"end");tx("Nm",59,m+4,2.8,B);tx("minutes",84,m+4,2.8,B);
    if(l){tx(l.alt,9.5,m+1,3.3);tx(l.rm?l.rm+"°":"",25.5,m+1,3.6);const c=gs(l.rm).c;if(num(S.wkt)>0&&c)tx("Cm "+c+"°",25.5,m+4.3,2.4);tx(l.dist,59,m,4.2);tx(dur(l)||"",84,m,4.2);
     const depH=first&&i===0?HEAD+3+S.dep.split("\n").length*3.6:0;
-    multi(l.obs,97,Math.max(m-(l.obs.split("\n").length-1)*1.8,depH+1),3.2,45,"start","#1b7a2f")}
+    const z=String(l.zone||"").trim(), zy=Math.max(y+H+.4,depH-1.4);
+    if(z){[zy,zy+4.6].forEach(v=>ln(96,v,143,v,.9));[96,143].forEach(v=>ln(v,zy,v,zy+4.6,.9));
+     ln(100,zy+.7,98,zy+4,.4);ln(100,zy+.7,102,zy+4,.4);ln(98,zy+4,102,zy+4,.4);
+     BOLD=true;tx("!",100,zy+3.7,2.4,B);tx("ZONE "+z,104,zy+3.5,Math.min(3.5,38/((z.length+5)*.62)),B,"start");BOLD=false}
+    multi(l.obs,97,z?zy+8:Math.max(m-(l.obs.split("\n").length-1)*1.8,depH+1),3.2,45,"start","#1b7a2f")}
   }
  }
  for(let i=0;i<legs.length;){
@@ -124,13 +128,13 @@ function preview(){
  const min=S.legs.reduce((s,l)=>s+dur(l),0),f=fuel(min);
  const li=a=>"<ul>"+a.map(t=>"<li>"+t+"</li>").join("")+"</ul>";
  $("fuel").innerHTML="<strong>Carburant : "+f.reduce((a,b)=>a+b)+" L</strong>"+li([`Roulage : ${TAXI} min (${f[0]} L)`,`Trajet : ${min} min (${f[1]} L)`,`Tours de piste : ${Math.round(num(S.atter))*TDP} min (${f[2]} L)`,`Dégagement : ${degMin()} min (${f[3]} L)`,`Réserve : ${Math.round(num(S.resMin))} min (${f[4]} L)`])
-  +"<strong>Branches</strong>"+li(S.legs.map((l,i)=>{const r=gs(l.rm);return`Branche ${i+1} : ${Math.round(r.g)} kt${r.c?", cap "+r.c+"°":""}`}))
+  +"<strong>Branches</strong>"+li(S.legs.map((l,i)=>{const r=gs(l.rm);return`Branche ${i+1} : ${Math.round(r.g)} kt${r.c?", cap "+r.c+"°":""}${l.zone?" ⚠️ ZONE "+esc(l.zone):""}`}))
   +(num(S.deg)>0?"":"<p>Saisissez la distance de dégagement.</p>")+(impossible()?"<p>Attention : vent trop fort pour la vitesse air, durées incalculables.</p>":"");
  try{localStorage.setItem("log",JSON.stringify(S))}catch(e){}
 }
 function field(label,obj,key,rows){
  const w=document.createElement("label"),i=document.createElement(rows?"textarea":"input");
- if(rows)i.rows=rows;i.value=obj[key];i.oninput=()=>{obj[key]=i.value;preview()};w.append(label,i);return w;
+ if(rows)i.rows=rows;i.value=obj[key]??"";i.oninput=()=>{obj[key]=i.value;preview()};w.append(label,i);return w;
 }
 function move(i,t){
  t=Math.max(0,Math.min(S.legs.length-1,t));if(t===i)return;
@@ -164,7 +168,7 @@ function form(){S.wpv=S.wp.map((_,i)=>String((S.wpv||[])[i]??""));
   const w=document.createElement("div");w.className="wp";const vf=field("VOR (croisement)",S.wpv,i);vf.className="sub";const wh=document.createElement("button");wh.className="grip big";wh.innerHTML=DOTS+"Repère "+(i+1);wh.setAttribute("aria-label","Déplacer le repère "+(i+1)+" (glisser, ou flèches haut et bas)");drag(wh,i,".wp",moveWp);w.append(wh,field("Nom",S.wp,i,2),vf);box.append(w);
   const l=S.legs[i];if(!l)return;
   const d=document.createElement("div"),g=document.createElement("div"),x=document.createElement("button");
-  d.className="leg";g.className="g";g.append(...L.map(([k,t])=>{const f=field(t,l,k,k==="obs"?3:0);if(k==="obs")f.style.gridColumn="1/-1";if(k==="dur")f.className="durl";if(k==="dist"||k==="rm")f.className="req";return f}));
+  d.className="leg";g.className="g";g.append(...L.map(([k,t])=>{const f=field(t,l,k,k==="obs"?3:0);if(k==="obs"||k==="zone")f.style.gridColumn="1/-1";if(k==="dur")f.className="durl";if(k==="dist"||k==="rm")f.className="req";return f}));
   x.textContent="❌";x.className="ic";x.title="Supprimer la branche "+(i+1);x.setAttribute("aria-label",x.title);x.onclick=()=>{S.legs.splice(i,1);S.wp.splice(i+1,1);S.wpv.splice(i+1,1);form()};
   const h=document.createElement("button");
   h.className="grip";h.innerHTML=DOTS+"Branche "+(i+1);h.setAttribute("aria-label","Déplacer la branche "+(i+1)+" (glisser, ou flèches haut et bas)");
